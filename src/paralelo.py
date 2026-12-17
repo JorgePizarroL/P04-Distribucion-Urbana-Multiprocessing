@@ -83,3 +83,91 @@ def generar_lotes(dias, tamano_lote):
         lote_id += 1
 
     return lotes
+
+
+class EjecucionParalela:
+
+    def __init__(self, caso):
+
+        self.caso = caso
+
+        self.contexto = multiprocessing.get_context("spawn")
+
+        self.cola_tareas = self.contexto.Queue(
+            maxsize=caso.trabajadores * 2
+        )
+
+        self.cola_resultados = self.contexto.Queue()
+
+        self.evento_cancelar = self.contexto.Event()
+
+        self.procesos = []
+
+        self.lotes = generar_lotes(
+            caso.dias,
+            caso.tamano_lote
+        )
+
+        self.siguiente_lote = 0
+        self.centinelas_enviados = 0
+
+    def iniciar(self):
+
+        for numero in range(self.caso.trabajadores):
+
+            proceso = self.contexto.Process(
+                target=trabajador,
+                args=(
+                    self.caso,
+                    self.cola_tareas,
+                    self.cola_resultados,
+                    self.evento_cancelar
+                ),
+                name=f"Trabajador-{numero + 1}"
+            )
+
+            proceso.start()
+
+            self.procesos.append(proceso)
+
+    def despachar_tareas(self):
+
+        if self.evento_cancelar.is_set():
+            return
+
+        while self.siguiente_lote < len(self.lotes):
+
+            lote = self.lotes[self.siguiente_lote]
+
+            try:
+
+                self.cola_tareas.put_nowait(lote)
+
+                self.siguiente_lote += 1
+
+            except Full:
+                return
+
+        while self.centinelas_enviados < len(self.procesos):
+
+            try:
+
+                self.cola_tareas.put_nowait(None)
+
+                self.centinelas_enviados += 1
+
+            except Full:
+                return
+
+    def obtener_pids(self):
+
+        pids = []
+
+        for proceso in self.procesos:
+            pids.append(proceso.pid)
+
+        return pids
+
+    def cancelar(self):
+
+        self.evento_cancelar.set()
