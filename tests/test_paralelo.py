@@ -1,3 +1,4 @@
+import time
 
 import unittest
 from pathlib import Path
@@ -7,6 +8,8 @@ from src.modelos import CasoDistribucion
 
 from src.paralelo import generar_lotes
 from src.paralelo import EjecucionParalela
+from src.secuencial import EjecucionSecuencial
+from src.resultados import Resultados
 
 
 RUTA_JSON = (
@@ -92,6 +95,194 @@ class TestParalelo(unittest.TestCase):
 
             paralelo.cola_resultados.close()
             paralelo.cola_resultados.join_thread()
+
+
+
+    def crear_caso(self, trabajadores):
+
+        configuracion = Configuracion(RUTA_JSON)
+
+        caso = CasoDistribucion(configuracion)
+
+        caso.dias = 23
+        caso.tamano_lote = 10
+        caso.trabajadores = trabajadores
+
+        return caso
+
+    def ejecutar_secuencial(self, caso):
+
+        resultados = Resultados(caso)
+
+        secuencial = EjecucionSecuencial(caso)
+
+        for jornada in secuencial.ejecutar():
+
+            resultados.agregar_jornada(jornada)
+
+        return resultados
+
+    def ejecutar_paralelo(self, caso):
+
+        paralelo = EjecucionParalela(caso)
+
+        try:
+
+            paralelo.iniciar()
+
+            limite = time.perf_counter() + 30
+
+            while paralelo.estado == "ejecutando":
+
+                paralelo.actualizar()
+
+                if time.perf_counter() > limite:
+
+                    self.fail(
+                        "Tiempo de espera agotado"
+                    )
+
+                # Espera de consulta de la prueba
+                time.sleep(0.01)
+
+            self.assertEqual(
+                paralelo.estado,
+                "completada",
+                str(paralelo.errores)
+            )
+
+            return paralelo
+
+        finally:
+
+            if paralelo.estado == "ejecutando":
+
+                paralelo.cancelar()
+
+                limite = time.perf_counter() + 5
+
+                while paralelo.estado == "ejecutando":
+
+                    paralelo.actualizar()
+
+                    if time.perf_counter() > limite:
+
+                        # Limpieza de emergencia de la prueba
+                        for proceso in paralelo.procesos:
+
+                            if proceso.is_alive():
+                                proceso.terminate()
+
+                        for proceso in paralelo.procesos:
+                            proceso.join(timeout=2)
+
+                        paralelo.cola_tareas.cancel_join_thread()
+                        paralelo.cola_tareas.close()
+                        paralelo.cola_resultados.close()
+
+                        break
+
+                    time.sleep(0.01)
+
+    def comparar_resultados(self, trabajadores):
+
+        caso = self.crear_caso(trabajadores)
+
+        secuencial = self.ejecutar_secuencial(caso)
+
+        paralelo = self.ejecutar_paralelo(caso)
+
+        self.assertEqual(
+            secuencial.obtener_acumulados(),
+            paralelo.resultados.obtener_acumulados()
+        )
+
+        indicadores_sec = secuencial.obtener_indicadores()
+
+        indicadores_par = (
+            paralelo.resultados.obtener_indicadores()
+        )
+
+        campos = [
+            "porcentaje_entregas_puntuales",
+            "porcentaje_jornadas_puntuales",
+            "retraso_promedio",
+            "costo_promedio"
+        ]
+
+        for campo in campos:
+
+            self.assertAlmostEqual(
+                indicadores_sec[campo],
+                indicadores_par[campo],
+                delta=0.000000001
+            )
+
+        self.assertEqual(
+            indicadores_sec["cumple_meta"],
+            indicadores_par["cumple_meta"]
+        )
+
+        return paralelo
+
+    def test_equivalencia_un_trabajador(self):
+
+        self.comparar_resultados(1)
+
+    def test_equivalencia_dos_trabajadores(self):
+
+        self.comparar_resultados(2)
+
+    def test_jornadas_y_entregas_paralelas(self):
+
+        caso = self.crear_caso(2)
+
+        paralelo = self.ejecutar_paralelo(caso)
+
+        self.assertEqual(
+            paralelo.resultados.dias_completados,
+            23
+        )
+
+        self.assertEqual(
+            paralelo.resultados.total_entregas(),
+            276
+        )
+
+    def test_lotes_recibidos(self):
+
+        caso = self.crear_caso(2)
+
+        paralelo = self.ejecutar_paralelo(caso)
+
+        self.assertEqual(
+            paralelo.lotes_recibidos,
+            {0, 1, 2}
+        )
+
+    def test_cierre_trabajadores(self):
+
+        caso = self.crear_caso(2)
+
+        paralelo = self.ejecutar_paralelo(caso)
+
+        self.assertEqual(len(paralelo.obtener_pids()), 2)
+
+        self.assertEqual(
+            len(set(paralelo.obtener_pids())),
+            2
+        )
+
+        self.assertEqual(
+            paralelo.trabajadores_finalizados,
+            set(paralelo.obtener_pids())
+        )
+
+        for proceso in paralelo.procesos:
+
+            self.assertFalse(proceso.is_alive())
+
+            self.assertEqual(proceso.exitcode, 0)
 
 
 if __name__ == "__main__":
