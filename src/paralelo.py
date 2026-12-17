@@ -107,12 +107,21 @@ class EjecucionParalela:
             caso.dias,
             caso.tamano_lote
         )
-
         self.siguiente_lote = 0
         self.centinelas_enviados = 0
 
+        self.resultados = Resultados(caso)
+
+        self.lotes_recibidos = set()
+        self.trabajadores_finalizados = set()
+
+        self.errores = []
+        self.estado = "pendiente"
+       
+
     def iniciar(self):
 
+        self.estado = "ejecutando"
         for numero in range(self.caso.trabajadores):
 
             proceso = self.contexto.Process(
@@ -171,3 +180,215 @@ class EjecucionParalela:
     def cancelar(self):
 
         self.evento_cancelar.set()
+
+    
+    def registrar_error(self, mensaje):
+
+        self.errores.append(mensaje)
+        self.evento_cancelar.set()
+
+    def procesar_mensaje(self, mensaje):
+
+        tipo = mensaje["tipo"]
+        pid = mensaje["pid"]
+
+        if pid not in self.obtener_pids():
+
+            self.registrar_error(
+                f"Trabajador desconocido: {pid}"
+            )
+
+            return
+
+        if tipo == "resultado":
+
+            lote_id = mensaje["lote_id"]
+
+            if lote_id in self.lotes_recibidos:
+
+                self.registrar_error(
+                    f"Lote duplicado: {lote_id}"
+                )
+
+                return
+
+            if not 0 <= lote_id < self.siguiente_lote:
+
+                self.registrar_error(
+                    f"Lote invalido: {lote_id}"
+                )
+
+                return
+
+            datos = mensaje["datos"]
+
+            _, inicio, fin = self.lotes[lote_id]
+
+            completados = datos["dias_completados"]
+
+            if not 0 <= completados <= fin - inicio:
+
+                self.registrar_error(
+                    f"Cantidad invalida en lote {lote_id}"
+                )
+
+                return
+
+            if completados != fin - inicio:
+
+                if not self.evento_cancelar.is_set():
+
+                    self.registrar_error(
+                        f"Lote incompleto: {lote_id}"
+                    )
+
+                    return
+
+            self.resultados.combinar_acumulados(datos)
+
+            self.lotes_recibidos.add(lote_id)
+
+        elif tipo == "error":
+
+            self.registrar_error(
+                f"Error en proceso {pid}: "
+                f"{mensaje['mensaje']}"
+            )
+
+        elif tipo == "salida":
+
+            self.trabajadores_finalizados.add(pid)
+
+        else:
+
+            self.registrar_error(
+                f"Mensaje desconocido: {tipo}"
+            )
+
+    def recibir_resultados(self):
+
+        for _ in range(100):
+
+            try:
+
+                mensaje = self.cola_resultados.get_nowait()
+
+            except Empty:
+                break
+
+            self.procesar_mensaje(mensaje)
+
+    def verificar_procesos(self):
+
+        for proceso in self.procesos:
+
+            if proceso.exitcode is not None:
+
+                if proceso.exitcode != 0:
+
+                    mensaje = (
+                        f"Proceso {proceso.pid} finalizo "
+                        f"con codigo {proceso.exitcode}"
+                    )
+
+                    if mensaje not in self.errores:
+
+                        self.registrar_error(mensaje)
+
+    def han_finalizado(self):
+
+        if not self.procesos:
+            return False
+
+        for proceso in self.procesos:
+
+            if proceso.is_alive():
+                return False
+
+        return True
+
+    def finalizar(self):
+
+        if not self.han_finalizado():
+            return False
+
+        # Recibir los mensajes pendientes
+        while True:
+
+            try:
+
+                mensaje = self.cola_resultados.get_nowait()
+
+            except Empty:
+                break
+
+            self.procesar_mensaje(mensaje)
+
+        self.verificar_procesos()
+
+        for proceso in self.procesos:
+
+            proceso.join()
+
+            if proceso.pid not in self.trabajadores_finalizados:
+
+                self.registrar_error(
+                    f"Proceso {proceso.pid} sin "
+                    "confirmacion de salida"
+                )
+
+        if self.errores:
+
+            self.estado = "fallida"
+
+        elif self.evento_cancelar.is_set():
+
+            self.estado = "cancelada"
+
+        elif self.lotes_recibidos != set(range(len(self.lotes))):
+
+            self.registrar_error(
+                "Existen lotes faltantes"
+            )
+
+            self.estado = "fallida"
+
+        elif self.resultados.dias_completados != self.caso.dias:
+
+            self.registrar_error(
+                "Cantidad incorrecta de jornadas"
+            )
+
+            self.estado = "fallida"
+
+        else:
+
+            self.estado = "completada"
+
+        # Liberar las colas
+        if self.evento_cancelar.is_set():
+
+            self.cola_tareas.cancel_join_thread()
+
+        self.cola_tareas.close()
+        self.cola_tareas.join_thread()
+
+        self.cola_resultados.close()
+        self.cola_resultados.join_thread()
+
+        return True
+
+    def actualizar(self):
+
+        if self.estado != "ejecutando":
+            return
+
+        self.recibir_resultados()
+
+        self.verificar_procesos()
+
+        self.despachar_tareas()
+
+        if self.han_finalizado():
+
+            self.finalizar()
