@@ -122,22 +122,41 @@ class EjecucionParalela:
     def iniciar(self):
 
         self.estado = "ejecutando"
-        for numero in range(self.caso.trabajadores):
 
-            proceso = self.contexto.Process(
-                target=trabajador,
-                args=(
-                    self.caso,
-                    self.cola_tareas,
-                    self.cola_resultados,
-                    self.evento_cancelar
-                ),
-                name=f"Trabajador-{numero + 1}"
+        try:
+
+            for numero in range(self.caso.trabajadores):
+
+                proceso = self.contexto.Process(
+                    target=trabajador,
+                    args=(
+                        self.caso,
+                        self.cola_tareas,
+                        self.cola_resultados,
+                        self.evento_cancelar
+                    ),
+                    name=f"Trabajador-{numero + 1}"
+                )
+
+                proceso.start()
+
+                self.procesos.append(proceso)
+
+        except Exception as error:
+
+            self.registrar_error(
+                f"Error al iniciar trabajadores: {error}"
             )
 
-            proceso.start()
+            if not self.procesos:
 
-            self.procesos.append(proceso)
+                self.estado = "fallida"
+
+                self.cola_tareas.close()
+                self.cola_tareas.join_thread()
+
+                self.cola_resultados.close()
+                self.cola_resultados.join_thread()
 
     def despachar_tareas(self):
 
@@ -296,15 +315,11 @@ class EjecucionParalela:
 
                 if proceso.exitcode != 0:
 
-                    mensaje = (
+                    self.registrar_error(
                         f"Proceso {proceso.pid} finalizo "
                         f"con codigo {proceso.exitcode}"
                     )
-
-                    if mensaje not in self.errores:
-
-                        self.registrar_error(mensaje)
-
+                    
     def han_finalizado(self):
 
         if not self.procesos:

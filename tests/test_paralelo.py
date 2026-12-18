@@ -1,6 +1,7 @@
 import time
 
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from src.configuracion import Configuracion
@@ -464,6 +465,119 @@ class TestParalelo(unittest.TestCase):
 
             paralelo.cola_resultados.close()
             paralelo.cola_resultados.join_thread()
+
+
+    def test_fallo_trabajador(self):
+
+        caso = self.crear_caso(2)
+
+        paralelo = EjecucionParalela(caso)
+
+        # Provocar un error dentro de los trabajadores
+        caso.rutas = None
+
+        try:
+
+            paralelo.iniciar()
+
+            limite = time.perf_counter() + 30
+
+            while paralelo.estado == "ejecutando":
+
+                paralelo.actualizar()
+
+                if time.perf_counter() > limite:
+                    self.fail("El fallo no fue controlado")
+
+                time.sleep(0.01)
+
+            self.assertEqual(
+                paralelo.estado,
+                "fallida"
+            )
+
+            self.assertGreater(
+                len(paralelo.errores),
+                0
+            )
+
+            self.assertTrue(
+                paralelo.evento_cancelar.is_set()
+            )
+
+            for proceso in paralelo.procesos:
+
+                self.assertFalse(proceso.is_alive())
+
+            self.assertTrue(
+                any(
+                    proceso.exitcode != 0
+                    for proceso in paralelo.procesos
+                )
+            )
+
+        finally:
+
+            if paralelo.estado == "ejecutando":
+
+                paralelo.cancelar()
+
+                limite = time.perf_counter() + 5
+
+                while paralelo.estado == "ejecutando":
+
+                    paralelo.actualizar()
+
+                    if time.perf_counter() > limite:
+
+                        for proceso in paralelo.procesos:
+
+                            if proceso.is_alive():
+                                proceso.terminate()
+
+                        for proceso in paralelo.procesos:
+                            proceso.join(timeout=2)
+
+                        paralelo.cola_tareas.cancel_join_thread()
+                        paralelo.cola_tareas.close()
+                        paralelo.cola_resultados.close()
+
+                        break
+
+                    time.sleep(0.01)
+
+    def test_error_inicio_procesos(self):
+
+        caso = self.crear_caso(2)
+
+        paralelo = EjecucionParalela(caso)
+
+        with patch.object(
+            paralelo.contexto,
+            "Process",
+            side_effect=RuntimeError("Error de inicio")
+        ):
+
+            paralelo.iniciar()
+
+        self.assertEqual(
+            paralelo.estado,
+            "fallida"
+        )
+
+        self.assertEqual(
+            len(paralelo.procesos),
+            0
+        )
+
+        self.assertTrue(
+            paralelo.evento_cancelar.is_set()
+        )
+
+        self.assertGreater(
+            len(paralelo.errores),
+            0
+        )
 
 
 if __name__ == "__main__":
