@@ -193,7 +193,8 @@ class EjecucionParalela:
     
     def registrar_error(self, mensaje):
 
-        self.errores.append(mensaje)
+        if mensaje not in self.errores:
+            self.errores.append(mensaje)
         self.evento_cancelar.set()
 
     def procesar_mensaje(self, mensaje):

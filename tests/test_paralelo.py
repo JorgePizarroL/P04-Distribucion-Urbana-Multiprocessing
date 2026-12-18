@@ -413,6 +413,58 @@ class TestParalelo(unittest.TestCase):
             0
         )
 
+    def test_registro_error(self):
+
+        caso = self.crear_caso(2)
+
+        paralelo = EjecucionParalela(caso)
+
+        try:
+
+            paralelo.registrar_error("Error de prueba")
+
+            self.assertTrue(
+                paralelo.evento_cancelar.is_set()
+            )
+
+            self.assertEqual(
+                paralelo.errores,
+                ["Error de prueba"]
+            )
+
+        finally:
+
+            paralelo.cola_tareas.close()
+            paralelo.cola_tareas.join_thread()
+
+            paralelo.cola_resultados.close()
+            paralelo.cola_resultados.join_thread()
+
+    def test_error_no_duplicado(self):
+
+        caso = self.crear_caso(2)
+
+        paralelo = EjecucionParalela(caso)
+
+        try:
+
+            paralelo.registrar_error("Error de prueba")
+
+            paralelo.registrar_error("Error de prueba")
+
+            self.assertEqual(
+                len(paralelo.errores),
+                1
+            )
+
+        finally:
+
+            paralelo.cola_tareas.close()
+            paralelo.cola_tareas.join_thread()
+
+            paralelo.cola_resultados.close()
+            paralelo.cola_resultados.join_thread()
+
 
 if __name__ == "__main__":
     unittest.main()
