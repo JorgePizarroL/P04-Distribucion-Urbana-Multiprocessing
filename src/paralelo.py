@@ -179,7 +179,16 @@ class EjecucionParalela:
 
     def cancelar(self):
 
-        self.evento_cancelar.set()
+        if self.estado == "ejecutando":
+
+            self.evento_cancelar.set()
+
+    def jornadas_pendientes(self):
+
+        return (
+            self.caso.dias
+            - self.resultados.dias_completados
+        )
 
     
     def registrar_error(self, mensaje):

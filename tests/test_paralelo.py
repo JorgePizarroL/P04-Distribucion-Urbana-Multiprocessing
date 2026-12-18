@@ -284,6 +284,135 @@ class TestParalelo(unittest.TestCase):
 
             self.assertEqual(proceso.exitcode, 0)
 
+    def test_cancelacion_cooperativa(self):
+
+        caso = self.crear_caso(2)
+
+        caso.dias = 100000
+        caso.tamano_lote = 100
+
+        paralelo = EjecucionParalela(caso)
+
+        try:
+
+            paralelo.iniciar()
+
+            limite = time.perf_counter() + 30
+
+            # Esperar hasta recibir jornadas completadas
+            while paralelo.resultados.dias_completados == 0:
+
+                paralelo.actualizar()
+
+                if paralelo.estado != "ejecutando":
+                    self.fail("Finalizacion inesperada")
+
+                if time.perf_counter() > limite:
+                    self.fail("Tiempo de espera agotado")
+
+                time.sleep(0.01)
+
+            # Solicitar cancelacion
+            paralelo.cancelar()
+
+            lotes_enviados = paralelo.siguiente_lote
+
+            limite = time.perf_counter() + 10
+
+            while paralelo.estado == "ejecutando":
+
+                paralelo.actualizar()
+
+                if time.perf_counter() > limite:
+                    self.fail("La cancelacion no finalizo")
+
+                time.sleep(0.01)
+
+            self.assertEqual(
+                paralelo.estado,
+                "cancelada"
+            )
+
+            self.assertEqual(
+                paralelo.siguiente_lote,
+                lotes_enviados
+            )
+
+            completados = paralelo.resultados.dias_completados
+
+            self.assertGreater(completados, 0)
+
+            self.assertLess(completados, caso.dias)
+
+            self.assertEqual(
+                paralelo.resultados.total_entregas(),
+                completados * 12
+            )
+
+            self.assertEqual(
+                paralelo.jornadas_pendientes(),
+                caso.dias - completados
+            )
+
+            for proceso in paralelo.procesos:
+
+                self.assertFalse(proceso.is_alive())
+
+                self.assertEqual(proceso.exitcode, 0)
+
+        finally:
+
+            if paralelo.estado == "ejecutando":
+
+                paralelo.cancelar()
+
+                limite = time.perf_counter() + 5
+
+                while paralelo.estado == "ejecutando":
+
+                    paralelo.actualizar()
+
+                    if time.perf_counter() > limite:
+
+                        # Limpieza de emergencia de la prueba
+                        for proceso in paralelo.procesos:
+
+                            if proceso.is_alive():
+                                proceso.terminate()
+
+                        for proceso in paralelo.procesos:
+                            proceso.join(timeout=2)
+
+                        paralelo.cola_tareas.cancel_join_thread()
+                        paralelo.cola_tareas.close()
+                        paralelo.cola_resultados.close()
+
+                        break
+
+                    time.sleep(0.01)
+
+    def test_cancelar_ejecucion_completada(self):
+
+        caso = self.crear_caso(2)
+
+        paralelo = self.ejecutar_paralelo(caso)
+
+        paralelo.cancelar()
+
+        self.assertEqual(
+            paralelo.estado,
+            "completada"
+        )
+
+        self.assertFalse(
+            paralelo.evento_cancelar.is_set()
+        )
+
+        self.assertEqual(
+            paralelo.jornadas_pendientes(),
+            0
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
