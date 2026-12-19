@@ -121,6 +121,9 @@ class EjecucionParalela:
 
     def iniciar(self):
 
+        if self.estado != "pendiente":
+            return
+
         self.estado = "ejecutando"
 
         try:
@@ -152,11 +155,7 @@ class EjecucionParalela:
 
                 self.estado = "fallida"
 
-                self.cola_tareas.close()
-                self.cola_tareas.join_thread()
-
-                self.cola_resultados.close()
-                self.cola_resultados.join_thread()
+                self.cerrar_colas()
 
     def despachar_tareas(self):
 
@@ -332,7 +331,36 @@ class EjecucionParalela:
 
         return True
 
+    def cerrar_colas(self):
+
+        # Descartar tareas pendientes si hubo cancelacion
+        if self.evento_cancelar.is_set():
+
+            while True:
+
+                try:
+
+                    self.cola_tareas.get_nowait()
+
+                except Empty:
+                    break
+
+            self.cola_tareas.cancel_join_thread()
+
+        self.cola_tareas.close()
+        self.cola_tareas.join_thread()
+
+        self.cola_resultados.close()
+        self.cola_resultados.join_thread()    
+
     def finalizar(self):
+
+        if self.estado in (
+            "completada",
+            "cancelada",
+            "fallida"
+        ):
+            return True
 
         if not self.han_finalizado():
             return False
@@ -391,15 +419,7 @@ class EjecucionParalela:
             self.estado = "completada"
 
         # Liberar las colas
-        if self.evento_cancelar.is_set():
-
-            self.cola_tareas.cancel_join_thread()
-
-        self.cola_tareas.close()
-        self.cola_tareas.join_thread()
-
-        self.cola_resultados.close()
-        self.cola_resultados.join_thread()
+        self.cerrar_colas()
 
         return True
 
