@@ -579,6 +579,310 @@ class TestParalelo(unittest.TestCase):
             0
         )
 
+    def test_cancelacion_inmediata(self):
+
+        caso = self.crear_caso(2)
+
+        ejecucion = EjecucionParalela(caso)
+
+        ejecucion.iniciar()
+
+        ejecucion.cancelar()
+
+        limite = time.perf_counter() + 10
+
+        while ejecucion.estado == "ejecutando":
+
+            ejecucion.actualizar()
+
+            if time.perf_counter() > limite:
+                self.fail("La cancelacion no finalizo")
+
+            time.sleep(0.01)
+
+        self.assertEqual(
+            ejecucion.estado,
+            "cancelada"
+        )
+
+        self.assertEqual(
+            ejecucion.resultados.dias_completados,
+            0
+        )
+
+        self.assertEqual(
+            ejecucion.siguiente_lote,
+            0
+        )
+
+        self.assertEqual(
+            ejecucion.jornadas_pendientes(),
+            caso.dias
+        )
+
+        for proceso in ejecucion.procesos:
+
+            self.assertFalse(proceso.is_alive())
+
+            self.assertEqual(proceso.exitcode, 0)
+
+    def test_cancelacion_tareas_pendientes(self):
+
+        caso = self.crear_caso(2)
+
+        caso.dias = 100000
+
+        caso.tamano_lote = 100
+
+        ejecucion = EjecucionParalela(caso)
+
+        ejecucion.iniciar()
+
+        ejecucion.despachar_tareas()
+
+        lotes_enviados = ejecucion.siguiente_lote
+
+        ejecucion.cancelar()
+
+        limite = time.perf_counter() + 10
+
+        while ejecucion.estado == "ejecutando":
+
+            ejecucion.actualizar()
+
+            if time.perf_counter() > limite:
+                self.fail("No se liberaron los recursos")
+
+            time.sleep(0.01)
+
+        self.assertGreater(lotes_enviados, 0)
+
+        self.assertEqual(
+            ejecucion.estado,
+            "cancelada"
+        )
+
+        self.assertEqual(
+            ejecucion.siguiente_lote,
+            lotes_enviados
+        )
+
+        self.assertLess(
+            ejecucion.resultados.dias_completados,
+            caso.dias
+        )
+
+        self.assertEqual(
+            ejecucion.resultados.total_entregas(),
+            ejecucion.resultados.dias_completados * 12
+        )
+
+        for proceso in ejecucion.procesos:
+
+            self.assertFalse(proceso.is_alive())
+
+            self.assertEqual(proceso.exitcode, 0)
+
+        with self.assertRaises(ValueError):
+
+            ejecucion.cola_tareas.put_nowait(None)
+
+        with self.assertRaises(ValueError):
+
+            ejecucion.cola_resultados.get_nowait()
+
+    def test_reinicio_durante_ejecucion(self):
+
+        caso = self.crear_caso(2)
+
+        ejecucion = EjecucionParalela(caso)
+
+        ejecucion.iniciar()
+
+        pids_originales = ejecucion.obtener_pids()
+
+        ejecucion.iniciar()
+
+        pids_actuales = ejecucion.obtener_pids()
+
+        ejecucion.cancelar()
+
+        limite = time.perf_counter() + 10
+
+        while ejecucion.estado == "ejecutando":
+
+            ejecucion.actualizar()
+
+            if time.perf_counter() > limite:
+                self.fail("Los trabajadores no finalizaron")
+
+            time.sleep(0.01)
+
+        self.assertEqual(
+            pids_originales,
+            pids_actuales
+        )
+
+        self.assertEqual(
+            len(ejecucion.procesos),
+            2
+        )
+
+        for proceso in ejecucion.procesos:
+
+            self.assertFalse(proceso.is_alive())
+
+    def test_reinicio_despues_de_finalizar(self):
+
+        caso = self.crear_caso(2)
+
+        ejecucion = EjecucionParalela(caso)
+
+        ejecucion.iniciar()
+
+        limite = time.perf_counter() + 10
+
+        while ejecucion.estado == "ejecutando":
+
+            ejecucion.actualizar()
+
+            if time.perf_counter() > limite:
+                self.fail("La ejecucion no finalizo")
+
+            time.sleep(0.01)
+
+        self.assertEqual(
+            ejecucion.estado,
+            "completada"
+        )
+
+        pids_originales = ejecucion.obtener_pids()
+
+        ejecucion.iniciar()
+
+        self.assertEqual(
+            ejecucion.estado,
+            "completada"
+        )
+
+        self.assertEqual(
+            ejecucion.obtener_pids(),
+            pids_originales
+        )
+
+        self.assertEqual(
+            ejecucion.resultados.dias_completados,
+            caso.dias
+        )
+
+        for proceso in ejecucion.procesos:
+
+            self.assertFalse(proceso.is_alive())
+
+    def test_finalizacion_repetida(self):
+
+        caso = self.crear_caso(2)
+
+        ejecucion = EjecucionParalela(caso)
+
+        ejecucion.iniciar()
+
+        limite = time.perf_counter() + 10
+
+        while ejecucion.estado == "ejecutando":
+
+            ejecucion.actualizar()
+
+            if time.perf_counter() > limite:
+                self.fail("La ejecucion no finalizo")
+
+            time.sleep(0.01)
+
+        self.assertEqual(
+            ejecucion.estado,
+            "completada"
+        )
+
+        acumulados = (
+            ejecucion.resultados.obtener_acumulados()
+        )
+
+        self.assertTrue(ejecucion.finalizar())
+
+        self.assertTrue(ejecucion.finalizar())
+
+        self.assertEqual(
+            ejecucion.resultados.obtener_acumulados(),
+            acumulados
+        )
+
+        self.assertEqual(
+            ejecucion.estado,
+            "completada"
+        )
+
+    def test_salida_inesperada_trabajador(self):
+
+        caso = self.crear_caso(2)
+
+        ejecucion = EjecucionParalela(caso)
+
+        ejecucion.iniciar()
+
+        try:
+
+            # Provocar una salida inesperada
+            proceso = ejecucion.procesos[0]
+
+            proceso.terminate()
+
+            proceso.join(timeout=5)
+
+            limite = time.perf_counter() + 10
+
+            while ejecucion.estado == "ejecutando":
+
+                ejecucion.actualizar()
+
+                if time.perf_counter() > limite:
+                    self.fail("La salida inesperada no fue controlada")
+
+                time.sleep(0.01)
+
+            self.assertEqual(
+                ejecucion.estado,
+                "fallida"
+            )
+
+            self.assertTrue(
+                ejecucion.evento_cancelar.is_set()
+            )
+
+            self.assertGreater(
+                len(ejecucion.errores),
+                0
+            )
+
+            for proceso in ejecucion.procesos:
+
+                self.assertFalse(proceso.is_alive())
+
+        finally:
+
+            if ejecucion.estado == "ejecutando":
+
+                ejecucion.cancelar()
+
+                limite = time.perf_counter() + 5
+
+                while ejecucion.estado == "ejecutando":
+
+                    ejecucion.actualizar()
+
+                    if time.perf_counter() > limite:
+                        break
+
+                    time.sleep(0.01)
 
 if __name__ == "__main__":
     unittest.main()
