@@ -230,24 +230,52 @@ class Interfaz:
             expand=True
         )
 
+    def leer_entero(self, variable, nombre):
+
+        texto = variable.get().strip()
+
+        try:
+            return int(texto)
+
+        except ValueError:
+            raise ValueError(
+                f"{nombre} debe ser un numero entero"
+            )
+
+    def leer_decimal(self, variable, nombre):
+
+        texto = variable.get().strip().replace(",", ".")
+
+        try:
+            return float(texto)
+
+        except ValueError:
+            raise ValueError(
+                f"{nombre} debe ser un numero, por ejemplo 0.10"
+            )
+
     def validar_campos(self, modo):
 
-        dias = int(self.dias.get())
+        dias = self.leer_entero(self.dias, "Las jornadas")
 
-        semilla = int(self.semilla.get())
+        semilla = self.leer_entero(self.semilla, "La semilla")
 
-        lote = int(self.lote.get())
+        lote = self.leer_entero(self.lote, "El lote")
 
-        probabilidad = float(self.probabilidad.get())
+        probabilidad = self.leer_decimal(
+            self.probabilidad,
+            "La probabilidad"
+        )
 
-        demora = int(self.demora.get())
+        demora = self.leer_entero(self.demora, "La demora")
 
         trabajadores = 1
 
         if modo == "paralelo":
 
-            trabajadores = int(
-                self.trabajadores.get()
+            trabajadores = self.leer_entero(
+                self.trabajadores,
+                "Los trabajadores"
             )
 
         if dias < 1:
@@ -331,15 +359,14 @@ class Interfaz:
             return False
 
         self.modo = modo
+        self.resultados = None
         self.cancelacion = False
         self.ejecutando = True
 
         self.progreso.set(0)
 
         self.controlar_botones(True)
-
-        self.estado.set(f"Ejecutando modo {modo}")
-
+        self.actualizar_seguimiento()
         self.inicio = perf_counter()
 
         return True
@@ -354,6 +381,27 @@ class Interfaz:
         ) * 100
 
         self.progreso.set(porcentaje)
+
+        if self.ejecutando and not self.cancelacion:
+            self.actualizar_seguimiento()
+
+    def actualizar_seguimiento(self):
+
+        trabajadores = "No aplica"
+
+        if self.modo == "paralelo":
+            trabajadores = self.caso.trabajadores
+
+        completados = 0
+
+        if self.resultados is not None:
+            completados = self.resultados.dias_completados
+
+        self.estado.set(
+            f"Ejecutando | Modo: {self.modo} | "
+            f"Trabajadores: {trabajadores} | "
+            f"Jornadas: {completados} de {self.caso.dias}"
+        )
 
     def cancelar(self):
 
