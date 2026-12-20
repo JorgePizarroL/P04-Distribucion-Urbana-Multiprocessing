@@ -129,6 +129,16 @@ Cada trabajador ejecuta la simulación completa de las jornadas asignadas, inclu
 
 La coordinación contempla la detección de errores, lotes duplicados, resultados faltantes y finalización de los trabajadores.
 
+### 6.3. Diagramas de arquitectura
+
+#### Diagrama de clases UML
+
+![Diagrama de clases](docs/diagrama_clases.png)
+
+#### Diagrama de procesos y comunicación
+
+![Diagrama de multiprocessing](docs/diagrama_multiprocessing.png)
+
 ## 7. Requisitos de instalación
 
 - Python 3.12.
