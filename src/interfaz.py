@@ -28,9 +28,9 @@ class Interfaz:
             "P04 - Simulacion de Distribucion Urbana"
         )
 
-        self.ventana.geometry("850x700")
+        self.ventana.geometry("900x820")
 
-        self.ventana.minsize(750, 600)
+        self.ventana.minsize(800, 720)
 
         self.dias = tk.StringVar(value="10000")
         self.semilla = tk.StringVar(value="2026")
@@ -54,6 +54,8 @@ class Interfaz:
         self.cerrando = False
         self.historial = {}
         self.parametros = None
+        self.columnas = {}
+        self.comparacion = None
 
         self.crear_interfaz()
 
@@ -74,15 +76,123 @@ class Interfaz:
             self.cerrar_ventana
         )
 
-    def crear_interfaz(self):
+   
+    def configurar_estilos(self):
 
-        titulo = ttk.Label(
-            self.ventana,
-            text="Simulacion de Distribucion Urbana",
-            font=("Arial", 18, "bold")
+        fondo = "#F4F6F8"
+
+        self.ventana.configure(bg=fondo)
+
+        estilo = ttk.Style(self.ventana)
+
+        estilo.theme_use("clam")
+
+        estilo.configure("TFrame", background=fondo)
+        estilo.configure("TLabel", background=fondo)
+        estilo.configure("TLabelframe", background=fondo)
+
+        estilo.configure(
+            "TLabelframe.Label",
+            background=fondo,
+            foreground="#1F3A5F",
+            font=("Arial", 11, "bold")
         )
 
-        titulo.pack(pady=15)
+        estilo.configure(
+            "Ejecutar.TButton",
+            background="#2E7D32",
+            foreground="white",
+            padding=(12, 6)
+        )
+
+        estilo.map(
+            "Ejecutar.TButton",
+            background=[("disabled", "#B0B0B0"), ("active", "#1B5E20")],
+            foreground=[("disabled", "#EEEEEE")]
+        )
+        
+        estilo.configure(
+            "Paralelo.TButton",
+            background="#FF6347",
+            foreground="white",
+            padding=(12, 6)
+        )
+
+        estilo.map(
+            "Paralelo.TButton",
+            background=[("disabled", "#B0B0B0"), ("active", "#E5533D")],
+            foreground=[("disabled", "#EEEEEE")]
+        )
+
+        estilo.configure(
+            "Cancelar.TButton",
+            background="#C62828",
+            foreground="white",
+            padding=(12, 6)
+        )
+
+        estilo.map(
+            "Cancelar.TButton",
+            background=[("disabled", "#B0B0B0"), ("active", "#8E0000")],
+            foreground=[("disabled", "#EEEEEE")]
+        )
+
+        estilo.configure(
+            "Verde.Horizontal.TProgressbar",
+            background="#2E7D32",
+            troughcolor="#DDE3EA"
+        )
+
+        estilo.configure(
+            "Estado.TLabel",
+            foreground="#1F3A5F",
+            font=("Arial", 10, "bold")
+        )
+
+        estilo.configure(
+            "Treeview",
+            rowheight=22,
+            font=("Arial", 10)
+        )
+
+        estilo.configure(
+            "Treeview.Heading",
+            background="#1F3A5F",
+            foreground="white",
+            font=("Arial", 10, "bold")
+        )
+
+        estilo.map(
+            "Treeview.Heading",
+            background=[("active", "#2C5282")]
+        )
+
+    def crear_interfaz(self):
+
+        self.configurar_estilos()
+
+        encabezado = tk.Frame(
+            self.ventana,
+            bg="#1F3A5F"
+        )
+
+        encabezado.pack(fill="x")
+
+        tk.Label(
+            encabezado,
+            text="Simulacion de Distribucion Urbana",
+            font=("Arial", 18, "bold"),
+            bg="#1F3A5F",
+            fg="white"
+        ).pack(pady=(12, 0))
+
+        tk.Label(
+            encabezado,
+            text="Modo secuencial y multiproceso",
+            font=("Arial", 10),
+            bg="#1F3A5F",
+            fg="#C9D6E8"
+        ).pack(pady=(0, 12))
 
         configuracion = ttk.LabelFrame(
             self.ventana,
@@ -141,7 +251,8 @@ class Interfaz:
 
         self.boton_secuencial = ttk.Button(
             botones,
-            text="Ejecutar secuencial"
+            text="Ejecutar secuencial",
+            style="Ejecutar.TButton"
         )
 
         self.boton_secuencial.grid(
@@ -152,7 +263,8 @@ class Interfaz:
 
         self.boton_paralelo = ttk.Button(
             botones,
-            text="Ejecutar paralelo"
+            text="Ejecutar paralelo",
+            style="Paralelo.TButton"
         )
 
         self.boton_paralelo.grid(
@@ -164,6 +276,7 @@ class Interfaz:
         self.boton_cancelar = ttk.Button(
             botones,
             text="Cancelar",
+            style="Cancelar.TButton",
             state="disabled"
         )
 
@@ -176,7 +289,8 @@ class Interfaz:
         self.barra = ttk.Progressbar(
             self.ventana,
             variable=self.progreso,
-            maximum=100
+            maximum=100,
+            style="Verde.Horizontal.TProgressbar"
         )
 
         self.barra.pack(
@@ -187,7 +301,8 @@ class Interfaz:
 
         ttk.Label(
             self.ventana,
-            textvariable=self.estado
+            textvariable=self.estado,
+            style="Estado.TLabel"
         ).pack(pady=5)
 
         panel = ttk.LabelFrame(
@@ -203,16 +318,40 @@ class Interfaz:
             pady=10
         )
 
-        self.texto_resultados = tk.Text(
+        self.tabla = ttk.Treeview(
             panel,
-            height=12,
-            state="disabled"
+            columns=("indicador", "secuencial", "paralelo"),
+            show="headings",
+            height=14
+        )
+
+        self.tabla.heading("indicador", text="Indicador")
+        self.tabla.heading("secuencial", text="Secuencial")
+        self.tabla.heading("paralelo", text="Paralelo")
+
+        self.tabla.column("indicador", width=280, anchor="w")
+        self.tabla.column("secuencial", width=220, anchor="center")
+        self.tabla.column("paralelo", width=220, anchor="center")
+
+        self.tabla.tag_configure("par", background="#EEF2F7")
+        self.tabla.tag_configure("impar", background="white")
+
+        self.tabla.tag_configure(
+            "seccion",
+            background="#DDE3EA",
+            font=("Arial", 10, "bold")
+        )
+
+        self.tabla.tag_configure(
+            "destacado",
+            background="#E8F5E9",
+            font=("Arial", 10, "bold")
         )
 
         desplazamiento = ttk.Scrollbar(
             panel,
             orient="vertical",
-            command=self.texto_resultados.yview
+            command=self.tabla.yview
         )
 
         desplazamiento.pack(
@@ -220,15 +359,17 @@ class Interfaz:
             fill="y"
         )
 
-        self.texto_resultados.config(
+        self.tabla.config(
             yscrollcommand=desplazamiento.set
         )
 
-        self.texto_resultados.pack(
+        self.tabla.pack(
             side="left",
             fill="both",
             expand=True
         )
+
+        self.refrescar_tabla()
 
     def leer_entero(self, variable, nombre):
 
@@ -239,7 +380,7 @@ class Interfaz:
 
         except ValueError:
             raise ValueError(
-                f"{nombre} debe ser un numero entero"
+                f"{nombre}: ingrese un numero entero"
             )
 
     def leer_decimal(self, variable, nombre):
@@ -251,7 +392,7 @@ class Interfaz:
 
         except ValueError:
             raise ValueError(
-                f"{nombre} debe ser un numero, por ejemplo 0.10"
+                f"{nombre}: ingrese un numero, por ejemplo 0.10"
             )
 
     def validar_campos(self, modo):
@@ -366,7 +507,9 @@ class Interfaz:
         self.progreso.set(0)
 
         self.controlar_botones(True)
+
         self.actualizar_seguimiento()
+
         self.inicio = perf_counter()
 
         return True
@@ -516,96 +659,27 @@ class Interfaz:
 
             trabajadores = self.caso.trabajadores
 
-        completados = self.resultados.dias_completados
+        dias, semilla, _, lote, probabilidad, demora = self.parametros
 
-        pendientes = self.caso.dias - completados
+        valores = {
+            "Estado": estado,
+            "Jornadas solicitadas": dias,
+            "Jornadas completadas": self.resultados.dias_completados,
+            "Trabajadores": trabajadores,
+            "Tamano del lote": lote,
+            "Semilla": semilla,
+            "Probabilidad de incidente": probabilidad,
+            "Demora por incidente (min)": demora,
+            "Tiempo (s)": f"{tiempo:.4f}",
+            "indicadores": indicadores,
+            "estado": estado
+        }
 
-        texto = (
-            f"Modo: {self.modo}\n"
-            f"Estado: {estado}\n"
-            f"Jornadas solicitadas: {self.caso.dias}\n"
-            f"Jornadas completadas: {completados}\n"
-            f"Jornadas no completadas: {pendientes}\n"
-            f"Trabajadores: {trabajadores}\n"
-            f"Tamano del lote: {self.caso.tamano_lote}\n"
-            f"Semilla: {self.parametros[1]}\n"
-            f"Tiempo: {tiempo:.4f} segundos\n\n"
-        )
-
-        if indicadores is None:
-
-            texto += "No existen jornadas completadas.\n"
-
-        else:
-
-            texto += (
-                f"Total de entregas: "
-                f"{indicadores['total_entregas']}\n"
-
-                f"Entregas puntuales: "
-                f"{indicadores['entregas_puntuales']}\n"
-
-                f"Entregas tardias: "
-                f"{indicadores['entregas_tardias']}\n"
-
-                f"Porcentaje de entregas puntuales: "
-                f"{indicadores['porcentaje_entregas_puntuales']:.2f}%\n"
-
-                f"Jornadas totalmente puntuales: "
-                f"{indicadores['porcentaje_jornadas_puntuales']:.2f}%\n"
-
-                f"Retraso promedio: "
-                f"{indicadores['retraso_promedio']:.2f} minutos\n"
-
-                f"Costo promedio diario: "
-                f"${indicadores['costo_promedio']:.2f}\n"
-            )
-
-            if estado == "completada":
-
-                if indicadores["cumple_meta"]:
-
-                    texto += "Meta empresarial: Cumplida\n"
-
-                else:
-
-                    texto += "Meta empresarial: No cumplida\n"
-
-            else:
-
-                texto += (
-                    "Meta empresarial: No evaluada\n"
-                )
-
-            texto += "\nRESULTADOS POR RUTA\n"
-
-            for vehiculo, datos in indicadores["rutas"].items():
-
-                texto += (
-                    f"{vehiculo}: "
-                    f"{datos['porcentaje_puntuales']:.2f}% puntuales, "
-                    f"{datos['entregas_tardias']} tardias\n"
-                )
-
-        self.texto_resultados.config(
-            state="normal"
-        )
-
-        self.texto_resultados.delete(
-            "1.0",
-            tk.END
-        )
-
-        self.texto_resultados.insert(
-            tk.END,
-            texto
-        )
-
-        self.texto_resultados.config(
-            state="disabled"
-        )
+        self.columnas[self.modo] = valores
 
     def guardar_resultado(self, estado, tiempo):
+
+        self.comparacion = None
 
         if estado != "completada":
             return
@@ -656,22 +730,166 @@ class Interfaz:
 
                 eficiencia = speedup / procesos
 
-                self.texto_resultados.config(
-                    state="normal"
-                )
+                self.comparacion = (speedup, eficiencia)
 
-                self.texto_resultados.insert(
+    def texto_indicador(self, modo, nombre):
+
+        datos = self.columnas.get(modo)
+
+        if datos is None:
+            return "-"
+
+        if nombre in datos:
+            return datos[nombre]
+
+        indicadores = datos["indicadores"]
+
+        if indicadores is None:
+            return "Sin datos"
+
+        formatos = {
+            "Total de entregas":
+                f"{indicadores['total_entregas']}",
+            "Entregas puntuales":
+                f"{indicadores['entregas_puntuales']}",
+            "Entregas tardias":
+                f"{indicadores['entregas_tardias']}",
+            "Entregas puntuales (%)":
+                f"{indicadores['porcentaje_entregas_puntuales']:.2f}%",
+            "Jornadas totalmente puntuales (%)":
+                f"{indicadores['porcentaje_jornadas_puntuales']:.2f}%",
+            "Retraso promedio (min)":
+                f"{indicadores['retraso_promedio']:.2f}",
+            "Costo promedio diario":
+                f"${indicadores['costo_promedio']:.2f}"
+        }
+
+        if nombre in formatos:
+            return formatos[nombre]
+
+        if nombre == "Meta 95% jornadas puntuales":
+
+            if datos["estado"] != "completada":
+                return "No evaluada"
+
+            if indicadores["cumple_meta"]:
+                return "Cumplida"
+
+            return "No cumplida"
+
+        for vehiculo, ruta in indicadores["rutas"].items():
+
+            if nombre == f"{vehiculo} - puntuales (%)":
+                return f"{ruta['porcentaje_puntuales']:.2f}%"
+
+            if nombre == f"{vehiculo} - entregas tardias":
+                return f"{ruta['entregas_tardias']}"
+
+        return "-"
+
+    def refrescar_tabla(self):
+
+        for fila in self.tabla.get_children():
+            self.tabla.delete(fila)
+
+        secciones = [
+            ("EJECUCION", [
+                "Estado",
+                "Jornadas solicitadas",
+                "Jornadas completadas",
+                "Trabajadores",
+                "Tamano del lote",
+                "Semilla",
+                "Probabilidad de incidente",
+                "Demora por incidente (min)",
+                "Tiempo (s)"
+            ]),
+            ("INDICADORES EMPRESARIALES", [
+                "Total de entregas",
+                "Entregas puntuales",
+                "Entregas tardias",
+                "Entregas puntuales (%)",
+                "Jornadas totalmente puntuales (%)",
+                "Retraso promedio (min)",
+                "Costo promedio diario",
+                "Meta 95% jornadas puntuales"
+            ])
+        ]
+
+        vehiculos = []
+
+        for datos in self.columnas.values():
+
+            if datos["indicadores"] is not None:
+
+                for vehiculo in datos["indicadores"]["rutas"]:
+
+                    if vehiculo not in vehiculos:
+                        vehiculos.append(vehiculo)
+
+        rutas = []
+
+        for vehiculo in vehiculos:
+            rutas.append(f"{vehiculo} - puntuales (%)")
+            rutas.append(f"{vehiculo} - entregas tardias")
+
+        if rutas:
+            secciones.append(("RESULTADOS POR RUTA", rutas))
+
+        for titulo, nombres in secciones:
+
+            self.tabla.insert(
+                "",
+                tk.END,
+                values=(titulo, "", ""),
+                tags=("seccion",)
+            )
+
+            for numero, nombre in enumerate(nombres):
+
+                etiqueta = "par" if numero % 2 == 0 else "impar"
+
+                self.tabla.insert(
+                    "",
                     tk.END,
-                    "\nCOMPARACION DE EJECUCIONES\n"
-                    f"Tiempo secuencial: {tiempo_sec:.4f} s\n"
-                    f"Tiempo paralelo: {tiempo_par:.4f} s\n"
-                    f"Speedup: {speedup:.4f}\n"
-                    f"Eficiencia: {eficiencia * 100:.2f}%\n"
+                    values=(
+                        nombre,
+                        self.texto_indicador("secuencial", nombre),
+                        self.texto_indicador("paralelo", nombre)
+                    ),
+                    tags=(etiqueta,)
                 )
 
-                self.texto_resultados.config(
-                    state="disabled"
-                )
+        self.tabla.insert(
+            "",
+            tk.END,
+            values=("COMPARACION", "", ""),
+            tags=("seccion",)
+        )
+
+        if self.comparacion is None:
+
+            speedup = "-"
+            eficiencia = "-"
+
+        else:
+
+            speedup = f"{self.comparacion[0]:.4f}"
+            eficiencia = f"{self.comparacion[1] * 100:.2f}%"
+
+        self.tabla.insert(
+            "",
+            tk.END,
+            values=("Speedup (Ts / Tp)", "", speedup),
+            tags=("destacado",)
+        )
+
+        self.tabla.insert(
+            "",
+            tk.END,
+            values=("Eficiencia (S / p)", "", eficiencia),
+            tags=("destacado",)
+        )
 
     def cerrar_ventana(self):
 
@@ -712,6 +930,8 @@ class Interfaz:
                 estado,
                 tiempo
             )
+
+            self.refrescar_tabla()
 
         self.estado.set(
             f"Ejecucion {estado} | "
