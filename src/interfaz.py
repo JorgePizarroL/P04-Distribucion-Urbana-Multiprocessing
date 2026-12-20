@@ -43,7 +43,31 @@ class Interfaz:
 
         self.progreso = tk.DoubleVar(value=0)
 
+        self.caso = None
+        self.ejecucion = None
+        self.resultados = None
+        self.generador = None
+        self.modo = None
+        self.ejecutando = False
+        self.cancelacion = False
+        self.inicio = 0
+        self.cerrando = False
+        self.historial = {}
+        self.parametros = None
+
         self.crear_interfaz()
+
+        self.boton_secuencial.config(
+            command=self.iniciar_secuencial
+        )
+
+        self.boton_paralelo.config(
+            command=self.iniciar_paralelo
+        )
+
+        self.boton_cancelar.config(
+            command=self.cancelar
+        )
 
     def crear_interfaz(self):
 
@@ -231,6 +255,209 @@ class Interfaz:
             probabilidad,
             demora
         )
+
+
+    def crear_caso(self, modo):
+
+        valores = self.validar_campos(modo)
+
+        configuracion = Configuracion(RUTA_JSON)
+
+        caso = CasoDistribucion(configuracion)
+
+        caso.dias = valores[0]
+        caso.semilla_base = valores[1]
+        caso.trabajadores = valores[2]
+        caso.tamano_lote = valores[3]
+        caso.probabilidad_incidente = valores[4]
+        caso.demora_incidente_minutos = valores[5]
+
+        self.parametros = valores
+
+        return caso
+
+    def controlar_botones(self, activo):
+
+        if activo:
+            estado = "disabled"
+            cancelar = "normal"
+        else:
+            estado = "normal"
+            cancelar = "disabled"
+
+        self.boton_secuencial.config(state=estado)
+        self.boton_paralelo.config(state=estado)
+        self.boton_cancelar.config(state=cancelar)
+
+        for entrada in self.entradas:
+            entrada.config(state=estado)
+
+    def preparar_ejecucion(self, modo):
+
+        if self.ejecutando:
+            return False
+
+        try:
+            self.caso = self.crear_caso(modo)
+
+        except Exception as error:
+
+            messagebox.showerror(
+                "Configuracion invalida",
+                str(error)
+            )
+
+            return False
+
+        self.modo = modo
+        self.cancelacion = False
+        self.ejecutando = True
+
+        self.progreso.set(0)
+
+        self.controlar_botones(True)
+
+        self.estado.set(f"Ejecutando modo {modo}")
+
+        self.inicio = perf_counter()
+
+        return True
+
+    def actualizar_progreso(self):
+
+        if self.resultados is None or self.caso is None:
+            return
+
+        porcentaje = (
+            self.resultados.dias_completados / self.caso.dias
+        ) * 100
+
+        self.progreso.set(porcentaje)
+
+    def cancelar(self):
+
+        if not self.ejecutando:
+            return
+
+        self.cancelacion = True
+
+        self.estado.set("Cancelando...")
+
+        if self.modo == "paralelo" and self.ejecucion is not None:
+            self.ejecucion.cancelar()
+
+    def iniciar_secuencial(self):
+
+        if not self.preparar_ejecucion("secuencial"):
+            return
+
+        self.resultados = Resultados(self.caso)
+
+        self.ejecucion = EjecucionSecuencial(self.caso)
+
+        self.generador = iter(self.ejecucion.ejecutar())
+
+        self.ventana.after(1, self.actualizar_secuencial)
+
+    def actualizar_secuencial(self):
+
+        if self.cancelacion:
+
+            self.finalizar_ejecucion("cancelada")
+
+            return
+
+        try:
+
+            for _ in range(100):
+
+                jornada = next(self.generador)
+
+                self.resultados.agregar_jornada(jornada)
+
+        except StopIteration:
+
+            self.finalizar_ejecucion("completada")
+
+            return
+
+        except Exception as error:
+
+            self.finalizar_ejecucion("fallida", [str(error)])
+
+            return
+
+        self.actualizar_progreso()
+
+        self.ventana.after(1, self.actualizar_secuencial)
+
+    def iniciar_paralelo(self):
+
+        if not self.preparar_ejecucion("paralelo"):
+            return
+
+        try:
+
+            self.ejecucion = EjecucionParalela(self.caso)
+
+            self.resultados = self.ejecucion.resultados
+
+            self.ejecucion.iniciar()
+
+        except Exception as error:
+
+            self.finalizar_ejecucion("fallida", [str(error)])
+
+            return
+
+        self.ventana.after(10, self.actualizar_paralelo)
+
+    def actualizar_paralelo(self):
+
+        self.ejecucion.actualizar()
+
+        self.resultados = self.ejecucion.resultados
+
+        self.actualizar_progreso()
+
+        if self.ejecucion.estado == "ejecutando":
+
+            self.ventana.after(10, self.actualizar_paralelo)
+
+        else:
+
+            self.finalizar_ejecucion(
+                self.ejecucion.estado,
+                self.ejecucion.errores
+            )
+
+    def finalizar_ejecucion(self, estado, errores=None):
+
+        tiempo = perf_counter() - self.inicio
+
+        self.ejecutando = False
+
+        self.actualizar_progreso()
+
+        completadas = 0
+
+        if self.resultados is not None:
+            completadas = self.resultados.dias_completados
+
+        self.estado.set(
+            f"Ejecucion {estado} | "
+            f"Jornadas: {completadas} | "
+            f"Tiempo: {tiempo:.4f} segundos"
+        )
+
+        self.controlar_botones(False)
+
+        if errores:
+
+            messagebox.showerror(
+                "Error de ejecucion",
+                "\n".join(errores)
+            )
 
 
 if __name__ == "__main__":
