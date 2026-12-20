@@ -69,6 +69,11 @@ class Interfaz:
             command=self.cancelar
         )
 
+        self.ventana.protocol(
+            "WM_DELETE_WINDOW",
+            self.cerrar_ventana
+        )
+
     def crear_interfaz(self):
 
         titulo = ttk.Label(
@@ -204,7 +209,23 @@ class Interfaz:
             state="disabled"
         )
 
+        desplazamiento = ttk.Scrollbar(
+            panel,
+            orient="vertical",
+            command=self.texto_resultados.yview
+        )
+
+        desplazamiento.pack(
+            side="right",
+            fill="y"
+        )
+
+        self.texto_resultados.config(
+            yscrollcommand=desplazamiento.set
+        )
+
         self.texto_resultados.pack(
+            side="left",
             fill="both",
             expand=True
         )
@@ -431,22 +452,221 @@ class Interfaz:
                 self.ejecucion.errores
             )
 
+    def mostrar_resultados(self, estado, tiempo):
+
+        indicadores = None
+
+        if self.resultados is not None:
+
+            indicadores = (
+                self.resultados.obtener_indicadores()
+            )
+
+        trabajadores = "No aplica"
+
+        if self.modo == "paralelo":
+
+            trabajadores = self.caso.trabajadores
+
+        completados = self.resultados.dias_completados
+
+        pendientes = self.caso.dias - completados
+
+        texto = (
+            f"Modo: {self.modo}\n"
+            f"Estado: {estado}\n"
+            f"Jornadas solicitadas: {self.caso.dias}\n"
+            f"Jornadas completadas: {completados}\n"
+            f"Jornadas no completadas: {pendientes}\n"
+            f"Trabajadores: {trabajadores}\n"
+            f"Tamano del lote: {self.caso.tamano_lote}\n"
+            f"Semilla: {self.parametros[1]}\n"
+            f"Tiempo: {tiempo:.4f} segundos\n\n"
+        )
+
+        if indicadores is None:
+
+            texto += "No existen jornadas completadas.\n"
+
+        else:
+
+            texto += (
+                f"Total de entregas: "
+                f"{indicadores['total_entregas']}\n"
+
+                f"Entregas puntuales: "
+                f"{indicadores['entregas_puntuales']}\n"
+
+                f"Entregas tardias: "
+                f"{indicadores['entregas_tardias']}\n"
+
+                f"Porcentaje de entregas puntuales: "
+                f"{indicadores['porcentaje_entregas_puntuales']:.2f}%\n"
+
+                f"Jornadas totalmente puntuales: "
+                f"{indicadores['porcentaje_jornadas_puntuales']:.2f}%\n"
+
+                f"Retraso promedio: "
+                f"{indicadores['retraso_promedio']:.2f} minutos\n"
+
+                f"Costo promedio diario: "
+                f"${indicadores['costo_promedio']:.2f}\n"
+            )
+
+            if estado == "completada":
+
+                if indicadores["cumple_meta"]:
+
+                    texto += "Meta empresarial: Cumplida\n"
+
+                else:
+
+                    texto += "Meta empresarial: No cumplida\n"
+
+            else:
+
+                texto += (
+                    "Meta empresarial: No evaluada\n"
+                )
+
+            texto += "\nRESULTADOS POR RUTA\n"
+
+            for vehiculo, datos in indicadores["rutas"].items():
+
+                texto += (
+                    f"{vehiculo}: "
+                    f"{datos['porcentaje_puntuales']:.2f}% puntuales, "
+                    f"{datos['entregas_tardias']} tardias\n"
+                )
+
+        self.texto_resultados.config(
+            state="normal"
+        )
+
+        self.texto_resultados.delete(
+            "1.0",
+            tk.END
+        )
+
+        self.texto_resultados.insert(
+            tk.END,
+            texto
+        )
+
+        self.texto_resultados.config(
+            state="disabled"
+        )
+
+    def guardar_resultado(self, estado, tiempo):
+
+        if estado != "completada":
+            return
+
+        indicadores = self.resultados.obtener_indicadores()
+
+        if indicadores is None:
+            return
+
+        dias, semilla, trabajadores, lote, probabilidad, demora = (
+            self.parametros
+        )
+
+        clave = (
+            dias,
+            semilla,
+            lote,
+            probabilidad,
+            demora
+        )
+
+        if clave not in self.historial:
+
+            self.historial[clave] = {}
+
+        self.historial[clave][self.modo] = {
+            "tiempo": tiempo,
+            "trabajadores": trabajadores,
+            "indicadores": indicadores
+        }
+
+        comparacion = self.historial[clave]
+
+        if (
+            "secuencial" in comparacion
+            and "paralelo" in comparacion
+        ):
+
+            tiempo_sec = comparacion["secuencial"]["tiempo"]
+
+            tiempo_par = comparacion["paralelo"]["tiempo"]
+
+            procesos = comparacion["paralelo"]["trabajadores"]
+
+            if tiempo_par > 0:
+
+                speedup = tiempo_sec / tiempo_par
+
+                eficiencia = speedup / procesos
+
+                self.texto_resultados.config(
+                    state="normal"
+                )
+
+                self.texto_resultados.insert(
+                    tk.END,
+                    "\nCOMPARACION DE EJECUCIONES\n"
+                    f"Tiempo secuencial: {tiempo_sec:.4f} s\n"
+                    f"Tiempo paralelo: {tiempo_par:.4f} s\n"
+                    f"Speedup: {speedup:.4f}\n"
+                    f"Eficiencia: {eficiencia * 100:.2f}%\n"
+                )
+
+                self.texto_resultados.config(
+                    state="disabled"
+                )
+
+    def cerrar_ventana(self):
+
+        if self.ejecutando:
+
+            confirmar = messagebox.askyesno(
+                "Cerrar aplicacion",
+                "Existe una simulacion activa. "
+                "Desea cancelarla y cerrar?"
+            )
+
+            if confirmar:
+
+                self.cerrando = True
+
+                self.cancelar()
+
+        else:
+
+            self.ventana.destroy()
+
     def finalizar_ejecucion(self, estado, errores=None):
 
         tiempo = perf_counter() - self.inicio
 
         self.ejecutando = False
 
-        self.actualizar_progreso()
-
-        completadas = 0
-
         if self.resultados is not None:
-            completadas = self.resultados.dias_completados
+
+            self.actualizar_progreso()
+
+            self.mostrar_resultados(
+                estado,
+                tiempo
+            )
+
+            self.guardar_resultado(
+                estado,
+                tiempo
+            )
 
         self.estado.set(
             f"Ejecucion {estado} | "
-            f"Jornadas: {completadas} | "
             f"Tiempo: {tiempo:.4f} segundos"
         )
 
@@ -459,11 +679,6 @@ class Interfaz:
                 "\n".join(errores)
             )
 
+        if self.cerrando:
 
-if __name__ == "__main__":
-
-    ventana = tk.Tk()
-
-    aplicacion = Interfaz(ventana)
-
-    ventana.mainloop()
+            self.ventana.destroy()
