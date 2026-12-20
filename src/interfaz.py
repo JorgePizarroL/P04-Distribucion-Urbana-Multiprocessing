@@ -9,6 +9,7 @@ from src.modelos import CasoDistribucion
 from src.secuencial import EjecucionSecuencial
 from src.paralelo import EjecucionParalela
 from src.resultados import Resultados
+from src.experimentos import RegistroExperimentos
 
 
 RUTA_JSON = (
@@ -56,6 +57,8 @@ class Interfaz:
         self.parametros = None
         self.columnas = {}
         self.comparacion = None
+        self.registro = RegistroExperimentos()
+        self.repeticiones = {}
 
         self.crear_interfaz()
 
@@ -665,6 +668,9 @@ class Interfaz:
             "Estado": estado,
             "Jornadas solicitadas": dias,
             "Jornadas completadas": self.resultados.dias_completados,
+            "Jornadas no completadas": (
+                dias - self.resultados.dias_completados
+            ),
             "Trabajadores": trabajadores,
             "Tamano del lote": lote,
             "Semilla": semilla,
@@ -681,14 +687,6 @@ class Interfaz:
 
         self.comparacion = None
 
-        if estado != "completada":
-            return
-
-        indicadores = self.resultados.obtener_indicadores()
-
-        if indicadores is None:
-            return
-
         dias, semilla, trabajadores, lote, probabilidad, demora = (
             self.parametros
         )
@@ -701,6 +699,49 @@ class Interfaz:
             demora
         )
 
+        clave_repeticion = (
+            clave,
+            self.modo,
+            trabajadores if self.modo == "paralelo" else 0
+        )
+
+        repeticion = (
+            self.repeticiones.get(clave_repeticion, 0) + 1
+        )
+
+        try:
+
+            self.registro.registrar(
+                dias=dias,
+                modo=self.modo,
+                trabajadores=trabajadores,
+                lote=lote,
+                semilla=semilla,
+                probabilidad=probabilidad,
+                demora=demora,
+                repeticion=repeticion,
+                tiempo=tiempo,
+                estado=estado,
+                resultados=self.resultados
+            )
+
+            self.repeticiones[clave_repeticion] = repeticion
+
+        except OSError as error:
+
+            messagebox.showerror(
+                "Error al guardar CSV",
+                str(error)
+            )
+
+        if estado != "completada":
+            return
+
+        indicadores = self.resultados.obtener_indicadores()
+
+        if indicadores is None:
+            return
+
         if clave not in self.historial:
 
             self.historial[clave] = {}
@@ -710,6 +751,31 @@ class Interfaz:
             "trabajadores": trabajadores,
             "indicadores": indicadores
         }
+
+        secuencial = self.columnas.get("secuencial")
+        paralelo = self.columnas.get("paralelo")
+
+        if secuencial is None or paralelo is None:
+            return
+
+        if (
+            secuencial["estado"] != "completada"
+            or paralelo["estado"] != "completada"
+        ):
+            return
+
+        campos = [
+            "Jornadas solicitadas",
+            "Tamano del lote",
+            "Semilla",
+            "Probabilidad de incidente",
+            "Demora por incidente (min)"
+        ]
+
+        for campo in campos:
+
+            if secuencial[campo] != paralelo[campo]:
+                return
 
         comparacion = self.historial[clave]
 
@@ -797,6 +863,7 @@ class Interfaz:
                 "Estado",
                 "Jornadas solicitadas",
                 "Jornadas completadas",
+                "Jornadas no completadas",
                 "Trabajadores",
                 "Tamano del lote",
                 "Semilla",
